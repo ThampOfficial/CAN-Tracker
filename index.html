@@ -94,6 +94,43 @@ table.break tr:last-child td { border-bottom: 0; }
 
 .foot { color: var(--muted); font-size: 12px; }
 .savestate { font-size: 12px; color: var(--muted); }
+.cost-sum { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.cost-sum-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cost-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cost-big { font-family: monospace; font-variant-numeric: tabular-nums; font-size: clamp(22px, 5vw, 32px); font-weight: 600; color: var(--accent); white-space: nowrap; }
+.cost-mid { font-family: monospace; font-variant-numeric: tabular-nums; font-size: clamp(16px, 3.6vw, 20px); font-weight: 600; white-space: nowrap; }
+.cost-bar { height: 8px; border-radius: 4px; background: var(--surface2); overflow: hidden; }
+.cost-bar > i { display: block; height: 100%; background: var(--accent); }
+.cost-box { border: 1px solid var(--line); border-radius: 6px; padding: 0; }
+.cost-box > summary { cursor: pointer; padding: 10px 12px; display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 14px; min-height: 44px; align-items: center; }
+.cost-box > summary .mono { font-weight: 500; font-size: 13px; white-space: nowrap; }
+.cost-box[open] > summary { border-bottom: 1px solid var(--line); }
+.cost-box { container-type: inline-size; }
+.cost-box > .c-list, .cost-box > .cost-add, .cost-box > .sub { margin: 10px 12px; }
+.c-list { display: flex; flex-direction: column; }
+.c-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 110px auto auto; gap: 6px 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.c-row:last-child { border-bottom: 0; }
+.c-row.now { background: var(--surface2); border-radius: 4px; }
+.c-row .c-n { text-align: right; color: var(--muted); font-size: 12px; }
+.c-row.done .c-n { color: var(--accent); font-weight: 600; }
+.c-row input[type=text], .c-row input[type=number] { min-height: 40px; font-size: 16px; padding: 4px 8px; width: 100%; }
+.c-row .c-amt { text-align: right; }
+.c-paid { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+.c-paid input { width: 18px; height: 18px; min-height: 0; margin: 0; }
+.c-row .c-del { min-height: 40px; padding: 4px 10px; font-size: 13px; width: auto; }
+.cost-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; }
+.cost-add .field:first-child, .cost-add .field:nth-child(4), .cost-add .btn { grid-column: 1 / -1; }
+.cost-add .btn { min-height: 44px; }
+@container (max-width: 520px) {
+  .c-row { grid-template-columns: 26px minmax(0, 1fr) auto auto; }
+  .c-row .c-name { grid-column: 2 / -1; }
+  .c-row .c-amt { grid-column: 2; }
+}
+@container (min-width: 680px) {
+  .cost-add { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) auto; }
+  .cost-add .field:first-child, .cost-add .field:nth-child(4), .cost-add .btn { grid-column: auto; }
+}
+@media (max-width: 600px) { .cost-figs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cost-figs > div:first-child { grid-column: 1 / -1; } }
 </style>
 <div id="app" class="wrap"><p class="sub">กำลังโหลด...</p></div>
 <script>
@@ -202,6 +239,26 @@ function dur(days) {
   const m = days / 30.4;
   return (Math.round(m * 2) / 2) + ' เดือน';
 }
+// A track keeps its own step list once the user prices, renames, adds or removes steps.
+// Entries with base point at the program's built-in step (keeping its rules); others are user-added.
+function stagesOf(t) {
+  const prog = PROGRAMS[t.program];
+  if (!Array.isArray(t.stages) || !t.stages.length) return prog.stages;
+  return t.stages.map((e) => {
+    const b = e.base != null ? prog.stages[e.base] : null;
+    if (b) return Object.assign({}, b, e.label ? { label: e.label } : {}, { cost: e.cost, paid: e.paid });
+    return { label: e.label || 'ขั้นตอน', win: Array.isArray(e.win) ? e.win : [30, 30], cost: e.cost, paid: e.paid, custom: true };
+  });
+}
+function trackEntries(t) {
+  if (!Array.isArray(t.stages) || !t.stages.length) t.stages = PROGRAMS[t.program].stages.map((x, i) => ({ base: i, cost: 0, paid: false }));
+  return t.stages;
+}
+function costCtx(key) {
+  const t = cur().tracks.find((x) => 'pr-' + x.id === key);
+  return t ? { entries: trackEntries(t), view: stagesOf(t), holder: t } : null;
+}
+function costCommit() { scheduleSave(); render(); }
 function winOf(stage, t) { return typeof stage.win === 'function' ? stage.win(t) : stage.win; }
 
 function calcAgeOnDate(dobStr, targetDateStr) {
@@ -334,12 +391,12 @@ const lvl = (v) => clamp(Math.round(num(v)), 0, 10);
 
 function predict(t, crsTotal) {
   const prog = PROGRAMS[t.program];
-  const idx = Math.min(Math.max(t.stage, 0), prog.stages.length - 1);
-  const st = prog.stages[idx];
+  const idx = Math.min(Math.max(t.stage, 0), stagesOf(t).length - 1);
+  const st = stagesOf(t)[idx];
   const today = todayD();
   const since = parseD(t.date);
   const elapsed = diffDays(today, since);
-  const out = { idx, st, elapsed, since, total: prog.stages.length, final: !!st.final };
+  const out = { idx, st, elapsed, since, total: stagesOf(t).length, final: !!st.final };
   if (st.final) return out;
 
   if (st.deadline) {
@@ -359,8 +416,8 @@ function predict(t, crsTotal) {
   }
 
   let lo = 0, hi = 0, seenNull = false;
-  for (let i = idx; i < prog.stages.length - 1; i++) {
-    const ww = winOf(prog.stages[i], t);
+  for (let i = idx; i < stagesOf(t).length - 1; i++) {
+    const ww = winOf(stagesOf(t)[i], t);
     if (!ww) { if (i === idx) seenNull = true; continue; }
     if (i === idx) { lo += Math.max(0, ww[0] - elapsed); hi += Math.max(0, ww[1] - elapsed); }
     else { lo += ww[0]; hi += ww[1]; }
@@ -470,7 +527,7 @@ function predHtml(t) {
   const p = predict(t, computeCRS(cur()).total);
   const prog = PROGRAMS[t.program];
   if (p.final) return '<span class="pill ok">เสร็จสิ้นสมบูรณ์แล้ว</span>';
-  const next = prog.stages[p.idx + 1];
+  const next = stagesOf(t)[p.idx + 1];
   let body = '';
   if (p.mode === 'ee-pool') body = eePoolHtml(p, t);
   else if (p.mode === 'bc-pool') body = bcPoolHtml(p, t);
@@ -486,10 +543,143 @@ function predHtml(t) {
   return body + (dl ? '<div>' + dl + '</div>' : '') + (p.st.hint ? '<div class="sub">' + esc(p.st.hint) + '</div>' : '');
 }
 
+/* ---------- Costs per step + user-added steps (shared by both trackers) ----------
+   Each page defines costCtx(key) -> { entries, view, holder } and costCommit().
+   entries: the editable list saved in state; view: the same steps resolved for display;
+   holder: the object with .stage / .history (and optionally .targets) indexed by step. */
+const MONEY = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
+const money = (n) => MONEY.format(Number(n) || 0);
+const openCostBoxes = new Set();
+
+function costTotals(steps) {
+  let all = 0, paid = 0, nPaid = 0, nPriced = 0;
+  steps.forEach((s) => {
+    const c = Number(s.cost) || 0;
+    all += c;
+    if (c > 0) nPriced++;
+    if (s.paid) { paid += c; nPaid++; }
+  });
+  return { all, paid, left: all - paid, nPaid, nPriced, n: steps.length };
+}
+function addTotals(a, b) {
+  return { all: a.all + b.all, paid: a.paid + b.paid, left: a.left + b.left, nPaid: a.nPaid + b.nPaid, nPriced: a.nPriced + b.nPriced, n: a.n + b.n };
+}
+
+// Keep stage / history / target indexes pointing at the same steps after an insert (dir +1) or removal (dir -1) at p.
+function shiftStepIdx(h, p, dir) {
+  const map = (i) => (dir > 0 ? (i >= p ? i + 1 : i) : (i > p ? i - 1 : i));
+  if (dir < 0) h.history = (h.history || []).filter((x) => x.stage !== p);
+  (h.history || []).forEach((x) => { x.stage = map(x.stage); });
+  if (!(dir < 0 && h.stage === p)) h.stage = map(h.stage);
+  if (h.targets && typeof h.targets === 'object') {
+    const nt = {};
+    Object.keys(h.targets).forEach((k) => {
+      const i = Number(k);
+      if (dir < 0 && i === p) return;
+      nt[map(i)] = h.targets[k];
+    });
+    h.targets = nt;
+  }
+}
+
+function costSummaryHtml(title, t, note) {
+  const pct = t.all > 0 ? Math.round((t.paid / t.all) * 100) : 0;
+  return '<section class="cost-sum">' +
+    '<div class="cost-sum-head"><h2>' + esc(title) + '</h2><span class="sub">' + esc(note || '') + '</span></div>' +
+    '<div class="cost-figs">' +
+      '<div><div class="label">จ่ายไปแล้ว</div><div class="cost-big">' + money(t.paid) + '</div></div>' +
+      '<div><div class="label">ยังต้องจ่าย</div><div class="cost-mid">' + money(t.left) + '</div></div>' +
+      '<div><div class="label">รวมทั้งหมด</div><div class="cost-mid">' + money(t.all) + '</div></div>' +
+    '</div>' +
+    '<div class="cost-bar" role="img" aria-label="จ่ายแล้ว ' + pct + '%"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="sub">จ่ายแล้ว ' + t.nPaid + ' จาก ' + t.n + ' ขั้นตอน' + (t.nPriced < t.n ? ' (ยังไม่ใส่ราคา ' + (t.n - t.nPriced) + ' ขั้นตอน)' : '') + '</div>' +
+  '</section>';
+}
+
+function costEditorHtml(key, view, curIdx, title) {
+  const k = esc(key);
+  const tot = costTotals(view);
+  const rows = view.map((s, i) =>
+    '<div class="c-row' + (i === curIdx ? ' now' : i < curIdx ? ' done' : '') + '">' +
+      '<span class="c-n mono">' + (i + 1) + '</span>' +
+      '<input type="text" class="c-name" data-ck="' + k + '" data-ca="label" data-i="' + i + '" value="' + esc(s.label) + '" aria-label="ชื่อขั้นตอนที่ ' + (i + 1) + '">' +
+      '<input type="number" class="c-amt" min="0" step="0.01" inputmode="decimal" data-ck="' + k + '" data-ca="cost" data-i="' + i + '" value="' + (Number(s.cost) ? esc(s.cost) : '') + '" placeholder="ราคา $" aria-label="ราคาขั้นตอนที่ ' + (i + 1) + ' (CAD)">' +
+      '<label class="c-paid"><input type="checkbox" data-ck="' + k + '" data-ca="paid" data-i="' + i + '"' + (s.paid ? ' checked' : '') + '> จ่ายแล้ว</label>' +
+      '<button type="button" class="btn ghost c-del" data-ck="' + k + '" data-ca="del" data-i="' + i + '" title="ลบขั้นตอนนี้">ลบ</button>' +
+    '</div>').join('');
+  const positions = view.map((s, i) => '<option value="' + (i + 1) + '"' + (i === view.length - 1 ? ' selected' : '') + '>หลังขั้นที่ ' + (i + 1) + ' ' + esc(s.label) + '</option>').join('');
+  return '<details class="cost-box" data-costbox="' + k + '"' + (openCostBoxes.has(key) ? ' open' : '') + '>' +
+    '<summary><span>' + esc(title) + '</span><span class="mono">' + money(tot.paid) + ' / ' + money(tot.all) + '</span></summary>' +
+    '<div class="c-list">' + rows + '</div>' +
+    '<div class="cost-add">' +
+      '<div class="field"><label class="label" for="cn-' + k + '">เพิ่มขั้นตอนใหม่</label><input type="text" id="cn-' + k + '" placeholder="เช่น ค่าแปลเอกสาร, ตรวจสุขภาพ"></div>' +
+      '<div class="field"><label class="label" for="cc-' + k + '">ราคา (CAD)</label><input type="number" min="0" step="0.01" inputmode="decimal" id="cc-' + k + '" placeholder="0"></div>' +
+      '<div class="field"><label class="label" for="cd-' + k + '">ใช้เวลาประมาณ (วัน)</label><input type="number" min="0" step="1" id="cd-' + k + '" placeholder="30"></div>' +
+      '<div class="field"><label class="label" for="cp-' + k + '">วางตรงไหน</label><select id="cp-' + k + '"><option value="0">ก่อนขั้นที่ 1</option>' + positions + '</select></div>' +
+      '<button type="button" class="btn primary small" data-ck="' + k + '" data-ca="add">เพิ่มขั้นตอน</button>' +
+    '</div>' +
+    '<div class="sub" id="cm-' + k + '" role="status"></div>' +
+  '</details>';
+}
+
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!d || !d.dataset || d.dataset.costbox === undefined) return;
+  if (d.open) openCostBoxes.add(d.dataset.costbox); else openCostBoxes.delete(d.dataset.costbox);
+}, true);
+
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.ca || el.dataset.ck === undefined || el.dataset.i === undefined) return;
+  const ctx = costCtx(el.dataset.ck);
+  if (!ctx) return;
+  const s = ctx.entries[Number(el.dataset.i)];
+  if (!s) return;
+  if (el.dataset.ca === 'label') { const v = el.value.trim(); if (!v) { render(); return; } s.label = v; }
+  else if (el.dataset.ca === 'cost') { s.cost = Math.max(0, Math.round((Number(el.value) || 0) * 100) / 100); }
+  else if (el.dataset.ca === 'paid') { s.paid = el.checked; }
+  else return;
+  costCommit();
+});
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-ca]');
+  if (!b) return;
+  const key = b.dataset.ck;
+  const ctx = costCtx(key);
+  if (!ctx) return;
+  const msg = document.getElementById('cm-' + key);
+  if (b.dataset.ca === 'del') {
+    if (ctx.entries.length <= 1) { if (msg) msg.textContent = 'ต้องมีอย่างน้อย 1 ขั้นตอน'; return; }
+    if (!b.dataset.armed) {
+      b.dataset.armed = '1'; b.textContent = 'ยืนยันลบ';
+      setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'ลบ'; } }, 4000);
+      return;
+    }
+    const i = Number(b.dataset.i);
+    ctx.entries.splice(i, 1);
+    shiftStepIdx(ctx.holder, i, -1);
+    ctx.holder.stage = Math.min(Math.max(ctx.holder.stage, 0), ctx.entries.length - 1);
+    costCommit();
+  } else if (b.dataset.ca === 'add') {
+    const nm = document.getElementById('cn-' + key);
+    const label = nm ? nm.value.trim() : '';
+    if (!label) { if (msg) msg.textContent = 'ใส่ชื่อขั้นตอนก่อน'; if (nm) nm.focus(); return; }
+    const cc = document.getElementById('cc-' + key), cd = document.getElementById('cd-' + key), cp = document.getElementById('cp-' + key);
+    const dRaw = cd && cd.value !== '' ? Number(cd.value) : 30;
+    const days = Math.max(0, Math.round(Number.isFinite(dRaw) ? dRaw : 30));
+    const p = Math.min(Math.max(Number(cp ? cp.value : ctx.entries.length) || 0, 0), ctx.entries.length);
+    ctx.entries.splice(p, 0, { label, win: [days, days], cost: Math.max(0, Math.round((Number(cc && cc.value) || 0) * 100) / 100), paid: false, custom: true });
+    shiftStepIdx(ctx.holder, p, 1);
+    openCostBoxes.add(key);
+    costCommit();
+  }
+});
+
 function trackHtml(t) {
   const prog = PROGRAMS[t.program];
-  const idx = Math.min(t.stage, prog.stages.length - 1);
-  const dots = prog.stages.map((s, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(s.label) + '"></li>').join('');
+  const idx = Math.min(t.stage, stagesOf(t).length - 1);
+  const dots = stagesOf(t).map((s, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(s.label) + '"></li>').join('');
   const streamField = prog.streams ? '<div class="field"><label class="label">สตรีม</label><select data-t="' + t.id + '" data-tf="stream">' + Object.keys(prog.streams).map(k => opt(k, prog.streams[k], t.stream)).join('') + '</select></div>' : '';
   const sirs = t.program === 'bc' ? '<div class="field"><label class="label">SIRS</label><input type="number" data-t="' + t.id + '" data-tf="sirs" value="' + esc(t.sirs) + '"></div>' : '';
   
@@ -506,7 +696,7 @@ function trackHtml(t) {
   t.history = uniqueHistory;
 
   const timelineItems = uniqueHistory.map(h => {
-    const stageObj = prog.stages[Math.min(h.stage, prog.stages.length - 1)];
+    const stageObj = stagesOf(t)[Math.min(h.stage, stagesOf(t).length - 1)];
     const stageName = stageObj ? stageObj.label : 'ขั้นที่ ' + h.stage;
     return '<div class="timeline-item"><span>Done: <b>' + esc(stageName) + '</b></span>' +
       '<div style="display:flex;gap:6px;align-items:center;">' +
@@ -520,8 +710,8 @@ function trackHtml(t) {
   let accumMax = 0;
   const baseDate = parseD(t.date || fmtISO(todayD()));
 
-  for (let i = idx + 1; i < prog.stages.length; i++) {
-    const stObj = prog.stages[i];
+  for (let i = idx + 1; i < stagesOf(t).length; i++) {
+    const stObj = stagesOf(t)[i];
     const w = winOf(stObj, t) || [14, 30];
     
     accumMin += w[0];
@@ -540,7 +730,7 @@ function trackHtml(t) {
   return '<section class="card">' +
     '<div class="card-head"><div><span class="stage-stamp">' + esc(prog.name) + '</span></div><button class="btn ghost small" data-act="del-track" data-t="' + t.id + '">ลบโปรแกรมนี้</button></div>' +
     '<div class="row"><div class="field"><label class="label">โปรแกรม</label><select data-t="' + t.id + '" data-tf="program">' + Object.keys(PROGRAMS).map(k => opt(k, PROGRAMS[k].name, t.program)).join('') + '</select></div>' + streamField + '</div>' +
-    '<div class="row"><div class="field"><label class="label">ขั้นตอนปัจจุบัน (' + (idx + 1) + '/' + prog.stages.length + ')</label><select data-t="' + t.id + '" data-tf="stage">' + prog.stages.map((s, i) => opt(i, (i + 1) + '. ' + s.label, idx)).join('') + '</select></div>' +
+    '<div class="row"><div class="field"><label class="label">ขั้นตอนปัจจุบัน (' + (idx + 1) + '/' + stagesOf(t).length + ')</label><select data-t="' + t.id + '" data-tf="stage">' + stagesOf(t).map((s, i) => opt(i, (i + 1) + '. ' + s.label, idx)).join('') + '</select></div>' +
     '<div class="field"><label class="label">วันที่อัปเดตสถานะนี้</label><input type="date" data-t="' + t.id + '" data-tf="date" value="' + esc(t.date) + '"></div>' + sirs + '</div>' +
     '<ol class="steps">' + dots + '</ol>' +
     '<div class="pred" id="pred-' + t.id + '">' + predHtml(t) + '</div>' +
@@ -552,6 +742,7 @@ function trackHtml(t) {
 
     '<h3>Predict Timeline (ขั้นตอนที่เหลือ พร้อมวันที่คาดการณ์)</h3>' +
     '<div class="timeline-box" style="border-left-color: var(--accent);">' + (remainingList || '<div class="sub">ถึงขั้นตอนสุดท้ายแล้ว</div>') + '</div>' +
+    costEditorHtml('pr-' + t.id, stagesOf(t), idx, 'ขั้นตอนและค่าใช้จ่าย') +
     '</section>';
 }
 
@@ -669,6 +860,7 @@ function render() {
       '</div>' +
     '</div>' +
 
+    costSummaryHtml('ค่าใช้จ่าย PR' + (p.name ? ' (' + p.name + ')' : ''), p.tracks.reduce((a, t) => addTotals(a, costTotals(stagesOf(t))), costTotals([])), 'รวมทุกโปรแกรมของโปรไฟล์นี้ ราคาเป็น CAD') +
     '<div class="notice"><b>ระบบติดตามแบบ Granular:</b> แสดงวันที่คาดการณ์ใน Predict Timeline ล่วงหน้าเรียบร้อยแล้ว</div>' +
     '<div class="grid"><div class="col">' + trackListHtml() + '</div>' +
     '<div class="col"><div class="card" id="scorebox">' + scoreBoxHtml() + '</div>' + crsFormHtml() + refHtml() + '</div></div>' +
@@ -704,7 +896,7 @@ function setTrackField(el) {
   if (!t) return false;
   const f = el.dataset.tf;
   let rerender = false;
-  if (f === 'program') { t.program = el.value; t.stage = 0; t.stream = DEFAULT_STREAM[t.program]; t.date = fmtISO(todayD()); t.history = [{ date: t.date, stage: 0 }]; rerender = true; }
+  if (f === 'program') { t.program = el.value; delete t.stages; t.stage = 0; t.stream = DEFAULT_STREAM[t.program]; t.date = fmtISO(todayD()); t.history = [{ date: t.date, stage: 0 }]; rerender = true; }
   else if (f === 'stage') { t.stage = Number(el.value); t.date = fmtISO(todayD()); t.history.push({ date: t.date, stage: t.stage }); rerender = true; }
   else if (f === 'date') { if (el.value) { t.date = el.value; if (t.history.length) t.history[t.history.length - 1].date = t.date; } }
   else if (f === 'stream') { t.stream = el.value; rerender = true; }
@@ -773,7 +965,7 @@ document.addEventListener('click', (e) => {
         existing.date = currentDate;
       }
 
-      if (currentStageIdx < prog.stages.length - 1) {
+      if (currentStageIdx < stagesOf(t).length - 1) {
         t.stage = currentStageIdx + 1;
         t.date = fmtISO(todayD());
       }
