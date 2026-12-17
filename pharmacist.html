@@ -372,7 +372,7 @@ render();
         if (v == null || v === '') continue;
         if (typeof v !== 'string') v = JSON.stringify(v);
         JSON.parse(v);
-        localStorage.setItem(KEYS[k], v); n++;
+        localStorage.setItem(KEYS[k], v); localStorage.setItem('sync-t:' + KEYS[k], String(Date.now())); n++;
       }
     } catch (e) { say('นำเข้าไม่สำเร็จ: ' + e.message); return; }
     if (!n) { say('ไม่พบข้อมูลที่นำเข้าได้'); return; }

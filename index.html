@@ -175,14 +175,14 @@ const PROGRAMS = {
 const DEFAULT_STREAM = { ee: '', bc: 'si', oinp: 'hc' };
 
 const EE_REF = [
-  { cat: 'Provincial Nominee Program', date: '2026-11-23', crs: 673, ita: 1999 },
-  { cat: 'Canadian Experience Class', date: '2026-10-15', crs: 519, ita: 2500 },
+  { cat: 'Provincial Nominee Program', date: '2026-12-07', crs: 688, ita: 717 },
+  { cat: 'Canadian Experience Class', date: '2026-12-09', crs: 550, ita: 6000 },
   { cat: 'STEM occupations', date: '2026-11-26', crs: 547, ita: 600 },
-  { cat: 'French-language proficiency', date: '2026-11-25', crs: 401, ita: 6000 },
+  { cat: 'French-language proficiency', date: '2026-12-16', crs: 424, ita: 3000 },
   { cat: 'Trades occupations', date: '2026-10-01', crs: 476, ita: 3500 },
   { cat: 'Healthcare & social services', date: '2026-09-04', crs: 475, ita: 3500 },
 ];
-const EE_CLUSTER_ANCHOR = '2026-09-28';
+const EE_CLUSTER_ANCHOR = '2026-12-09';
 const EE_CLUSTER_GAP = 14;
 
 const DAY = 86400000;
@@ -827,7 +827,7 @@ start();
         if (v == null || v === '') continue;
         if (typeof v !== 'string') v = JSON.stringify(v);
         JSON.parse(v);
-        localStorage.setItem(KEYS[k], v); n++;
+        localStorage.setItem(KEYS[k], v); localStorage.setItem('sync-t:' + KEYS[k], String(Date.now())); n++;
       }
     } catch (e) { say('นำเข้าไม่สำเร็จ: ' + e.message); return; }
     if (!n) { say('ไม่พบข้อมูลที่นำเข้าได้'); return; }
